@@ -1,0 +1,179 @@
+@import "tailwindcss";
+
+@theme inline {
+  /* Sage & Olive Official Palette */
+  --color-forest: #263C32;
+  --color-forest-deep: #1D2E26;
+  --color-forest-soft: #314C3F;
+  --color-sage: #78917B;
+  --color-sage-dark: #5C7460;
+  --color-sage-light: #94AA96;
+  --color-eucalyptus: #B9C8B5;
+  --color-eucalyptus-soft: #DCE4DA;
+  --color-ivory: #F3F2E9;
+  --color-ivory-soft: #FAF9F4;
+  --color-ivory-deep: #EAE8DC;
+  --color-olive-pale: #D9DDCC;
+  --color-olive-border: #CFD4C0;
+  --color-bronze: #A58F6A;
+  --color-bronze-soft: #EFE9DD;
+  --color-bronze-dark: #85704F;
+  --color-ink: #29352D;
+  --color-ink-muted: #788178;
+  --color-ink-subtle: #979F97;
+  --color-surface: #FFFFFF;
+
+  /* Semantic tokens mapped within earthy palette */
+  --color-background: var(--color-ivory);
+  --color-foreground: var(--color-ink);
+  --color-status-found: #2F5D46;
+  --color-status-found-bg: #E3EDE5;
+  --color-status-partial: #8A6F43;
+  --color-status-partial-bg: #F3ECDD;
+  --color-status-missing: #824B42;
+  --color-status-missing-bg: #F3E5E2;
+
+  /* Typography */
+  --font-sans: var(--font-geist-sans), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-instrument-serif), Georgia, serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+
+  /* Radii & Shadows */
+  --shadow-card: 0 1px 2px rgba(38, 60, 50, 0.04), 0 8px 24px -12px rgba(38, 60, 50, 0.08);
+  --shadow-lift: 0 4px 12px -2px rgba(38, 60, 50, 0.07), 0 18px 36px -14px rgba(38, 60, 50, 0.14);
+  --shadow-floating: 0 20px 50px -20px rgba(38, 60, 50, 0.2), 0 2px 6px rgba(38, 60, 50, 0.05);
+}
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: #F3F2E9;
+  color: #29352D;
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #EAE8DC;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #B9C8B5;
+  border-radius: 9999px;
+  border: 2px solid #EAE8DC;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #78917B;
+}
+
+/* Subtle architectural grid background */
+.bg-sage-grid {
+  background-image:
+    linear-gradient(to right, rgba(38, 60, 50, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(38, 60, 50, 0.045) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.bg-sage-dots {
+  background-image: radial-gradient(rgba(38, 60, 50, 0.1) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Animated gentle ambient gradient drift */
+@keyframes sage-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.04);
+  }
+}
+
+.animate-sage-drift {
+  animation: sage-drift 14s ease-in-out infinite;
+}
+
+.animate-sage-drift-slow {
+  animation: sage-drift 20s ease-in-out infinite reverse;
+}
+
+@keyframes float-gentle {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.animate-float-gentle {
+  animation: float-gentle 6s ease-in-out infinite;
+}
+
+.animate-float-gentle-delayed {
+  animation: float-gentle 7.5s ease-in-out 1.2s infinite;
+}
+
+/* Shimmer for skeletons */
+@keyframes olive-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-olive {
+  background: linear-gradient(90deg, #EAE8DC 25%, #DCE4DA 50%, #EAE8DC 75%);
+  background-size: 200% 100%;
+  animation: olive-shimmer 1.6s ease-in-out infinite;
+}
+
+/* Focus ring helper */
+.focus-olive:focus-visible {
+  outline: 2px solid #78917B;
+  outline-offset: 2px;
+}
+
+/* Soft glass surface */
+.glass-ivory {
+  background: rgba(250, 249, 244, 0.8);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.glass-white {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-sage-drift,
+  .animate-sage-drift-slow,
+  .animate-float-gentle,
+  .animate-float-gentle-delayed,
+  .skeleton-olive {
+    animation: none !important;
+  }
+}
