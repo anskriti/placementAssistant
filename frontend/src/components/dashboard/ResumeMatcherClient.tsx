@@ -1,4 +1,4 @@
-
+﻿
 "use client";
 
 import { useRef, useState } from "react";
@@ -24,6 +24,7 @@ import {
   SKILL_MATCH_META,
 } from "@/lib/utils";
 
+import { resumeService } from "@/services/api";
 import type { SkillMatchStatus } from "@/types";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -252,32 +253,14 @@ export function ResumeMatcherClient() {
     setAnalyzing(true);
     setResult(null);
 
-    const formData = new FormData();
-
-    formData.append("file", selectedFile);
-    formData.append("job_title", targetRole.trim());
-    formData.append("company_name", companyName.trim());
-    formData.append("job_description", jobDescription.trim());
 
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/v1/resume/match`,
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
-
-      const responseData = await response.json();
-
-      if (!response.ok) {
-        const message =
-          typeof responseData.detail === "string"
-            ? responseData.detail
-            : "Resume analysis failed. Please try again.";
-
-        throw new Error(message);
-      }
+      const responseData = await resumeService.analyzeMatch<ApiResponse>({
+        file: selectedFile,
+        jobTitle: targetRole.trim(),
+        companyName: companyName.trim(),
+        jobDescription: jobDescription.trim(),
+      });
 
       const mappedResult = mapApiResponse(
         responseData as ApiResponse,
@@ -348,11 +331,11 @@ export function ResumeMatcherClient() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.12em] text-sage-dark">
-            Module 01 · Resume Analysis
+            Module 01 Â· Resume Analysis
           </p>
 
           <h1 className="mt-1 text-2xl font-semibold tracking-[-0.025em] text-forest sm:text-3xl">
-            Resume–Job Description Matcher
+            Resumeâ€“Job Description Matcher
           </h1>
 
           <p className="mt-1 text-sm text-ink-muted">
@@ -379,7 +362,7 @@ export function ResumeMatcherClient() {
             </h2>
 
             <span className="text-[11px] text-ink-muted">
-              PDF or DOCX · Max 5 MB
+              PDF or DOCX Â· Max 5 MB
             </span>
           </div>
 
@@ -450,7 +433,7 @@ export function ResumeMatcherClient() {
                   </p>
 
                   <p className="text-[11px] text-sage-dark">
-                    {formatFileSize(selectedFile.size)} · Ready
+                    {formatFileSize(selectedFile.size)} Â· Ready
                   </p>
                 </div>
               </div>
@@ -545,7 +528,7 @@ export function ResumeMatcherClient() {
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-ink-muted tabular-nums">
-              {countWords(jobDescription)} words · {jobDescription.length} characters
+              {countWords(jobDescription)} words Â· {jobDescription.length} characters
             </span>
 
             <Button type="submit" size="md" loading={analyzing}>
@@ -618,12 +601,12 @@ export function ResumeMatcherClient() {
                   </h2>
 
                   <p className="mt-0.5 truncate text-xs text-ink-muted">
-                    {result.fileName} · {result.fileSizeLabel}
+                    {result.fileName} Â· {result.fileSizeLabel}
                   </p>
 
                   <p className="mt-1 text-xs text-ink-muted">
                     {result.targetRole}
-                    {result.companyName ? ` · ${result.companyName}` : ""}
+                    {result.companyName ? ` Â· ${result.companyName}` : ""}
                   </p>
                 </div>
 
@@ -776,7 +759,7 @@ export function ResumeMatcherClient() {
                             </h3>
 
                             <p className="mt-0.5 text-[11px] capitalize text-ink-muted">
-                              {skill.category} · {skill.resumeSection}
+                              {skill.category} Â· {skill.resumeSection}
                             </p>
                           </div>
 
@@ -859,7 +842,7 @@ export function ResumeMatcherClient() {
                       key={`${index}-${responsibility}`}
                       className="flex items-start gap-2 text-sm text-ink-muted"
                     >
-                      <span className="mt-1 text-sage-dark">•</span>
+                      <span className="mt-1 text-sage-dark">â€¢</span>
                       {responsibility}
                     </li>
                   ))}
@@ -894,3 +877,5 @@ export function ResumeMatcherClient() {
     </div>
   );
 }
+
+

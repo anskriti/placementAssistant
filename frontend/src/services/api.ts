@@ -1,4 +1,4 @@
-
+﻿
 /**
  * Central API service configuration and typed client for FastAPI.
  */
@@ -133,27 +133,23 @@ async function request<T>(
 /* Resume Matcher */
 
 export const resumeService = {
-  analyze: async (payload: {
+  analyzeMatch: async <T>(payload: {
     file: File;
+    jobTitle: string;
+    companyName: string;
     jobDescription: string;
-    targetRole?: string;
-  }) => {
+  }): Promise<T> => {
     const formData = new FormData();
 
-    formData.append("resume", payload.file);
+    formData.append("file", payload.file);
+    formData.append("job_title", payload.jobTitle);
+    formData.append("company_name", payload.companyName);
     formData.append("job_description", payload.jobDescription);
 
-    if (payload.targetRole) {
-      formData.append("target_role", payload.targetRole);
-    }
-
-    return request<ResumeAnalysisResult>(
-      "/api/v1/resume/analyze",
-      {
-        method: "POST",
-        body: formData,
-      }
-    );
+    return request<T>("/api/v1/resume/match", {
+      method: "POST",
+      body: formData,
+    });
   },
 };
 
@@ -295,3 +291,4 @@ export const calendarService = {
       }
     ),
 };
+
