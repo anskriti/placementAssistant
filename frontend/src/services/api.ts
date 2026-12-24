@@ -1,4 +1,4 @@
-﻿
+
 /**
  * Central API service configuration and typed client for FastAPI.
  */
@@ -37,7 +37,8 @@ export class ApiClientError extends Error {
 
 async function request<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  timeoutMs: number = API_CONFIG.timeoutMs
 ): Promise<T> {
   if (!API_CONFIG.baseUrl) {
     throw new ApiClientError(
@@ -50,7 +51,7 @@ async function request<T>(
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(),
-    API_CONFIG.timeoutMs
+    timeoutMs
   );
 
   try {
@@ -183,6 +184,76 @@ export const interviewService = {
     ),
 };
 
+/* Mock Interview Analysis & Evaluation */
+
+export const mockInterviewService = {
+  generate: async <T>(payload: {
+    jobTitle: string;
+    companyName: string;
+    jobDescription: string;
+    interviewType: string;
+    difficulty: string;
+    questionCount: string;
+    resumeFile: File | null;
+  }): Promise<T> => {
+    const formData = new FormData();
+
+    formData.append("job_title", payload.jobTitle);
+    formData.append("company_name", payload.companyName);
+    formData.append("job_description", payload.jobDescription);
+    formData.append("interview_type", payload.interviewType);
+    formData.append("difficulty", payload.difficulty);
+    formData.append("question_count", payload.questionCount);
+
+    if (payload.resumeFile) {
+      formData.append("resume_file", payload.resumeFile);
+    }
+
+    return request<T>(
+      "/api/v1/mock-interview/generate",
+      {
+        method: "POST",
+        body: formData,
+      },
+      100000
+    );
+  },
+
+  evaluateAnswer: async <T>(payload: {
+    job_title: string;
+    job_description: string | null;
+    question: string;
+    answer: string;
+    difficulty: string;
+  }): Promise<T> =>
+    request<T>(
+      "/api/v1/mock-interview/evaluate-answer",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      100000
+    ),
+
+  evaluateSession: async <T>(payload: {
+    job_title: string;
+    job_description: string | null;
+    answers: {
+      question_id: string;
+      question: string;
+      answer: string;
+    }[];
+  }): Promise<T> =>
+    request<T>(
+      "/api/v1/mock-interview/evaluate-session",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      100000
+    ),
+};
+
 /* Smart Skill Planner */
 
 export const skillPlannerService = {
@@ -200,6 +271,40 @@ export const skillPlannerService = {
         body: JSON.stringify({ completed }),
       }
     ),
+};
+
+/* Skill Planner Analysis */
+
+export const skillPlannerAnalysisService = {
+  analyze: async <T>(payload: {
+    jobTitle: string;
+    jobDescription: string;
+    experienceLevel: string;
+    manualSkills: string;
+    candidateBackground: string;
+    resumeFile: File | null;
+  }): Promise<T> => {
+    const formData = new FormData();
+
+    formData.append("job_title", payload.jobTitle);
+    formData.append("job_description", payload.jobDescription);
+    formData.append("experience_level", payload.experienceLevel);
+    formData.append("manual_skills", payload.manualSkills);
+    formData.append("candidate_background", payload.candidateBackground);
+
+    if (payload.resumeFile) {
+      formData.append("file", payload.resumeFile);
+    }
+
+    return request<T>(
+      "/api/v1/skill-planner/analyze",
+      {
+        method: "POST",
+        body: formData,
+      },
+      130000
+    );
+  },
 };
 
 /* Application Tracker */
@@ -291,4 +396,3 @@ export const calendarService = {
       }
     ),
 };
-

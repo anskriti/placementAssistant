@@ -31,11 +31,9 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { ProgressRing } from "@/components/ui/ProgressRing";
 import { useToast } from "@/components/ui/Toast";
+import { mockInterviewService } from "@/services/api";
 import { cn, countWords } from "@/lib/utils";
 import type { InterviewDifficulty } from "@/types";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 type InterviewType = "technical" | "hr" | "project" | "mixed";
 
@@ -154,15 +152,6 @@ const ROLE_OPTIONS = [
   "Other",
 ];
 
-async function getErrorMessage(response: Response): Promise<string> {
-  try {
-    const data = await response.json();
-    return data.detail || data.message || "Something went wrong.";
-  } catch {
-    return "Unable to communicate with the server.";
-  }
-}
-
 export function MockInterviewClient() {
   const { toast } = useToast();
 
@@ -269,32 +258,17 @@ export function MockInterviewClient() {
     setIsGenerating(true);
 
     try {
-      const formData = new FormData();
-
-      formData.append("job_title", targetRole.trim());
-      formData.append("company_name", companyName.trim());
-      formData.append("job_description", jobDescription.trim());
-      formData.append("interview_type", selectedType);
-      formData.append("difficulty", selectedDifficulty);
-      formData.append("question_count", questionCount);
-
-      if (resumeFile) {
-        formData.append("resume_file", resumeFile);
-      }
-
-      const response = await fetch(
-        `${API_BASE_URL}/api/v1/mock-interview/generate`,
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error(await getErrorMessage(response));
-      }
-
-      const data = await response.json();
+      const data = await mockInterviewService.generate<{
+        questions: InterviewQuestion[];
+      }>({
+        jobTitle: targetRole.trim(),
+        companyName: companyName.trim(),
+        jobDescription: jobDescription.trim(),
+        interviewType: selectedType,
+        difficulty: selectedDifficulty,
+        questionCount,
+        resumeFile,
+      });
 
       if (!Array.isArray(data.questions) || data.questions.length === 0) {
         throw new Error("The AI did not generate any interview questions.");
@@ -348,56 +322,30 @@ export function MockInterviewClient() {
 
       // Evaluate each answer using the individual evaluation endpoint.
       for (const question of questions) {
-        const response = await fetch(
-          `${API_BASE_URL}/api/v1/mock-interview/evaluate-answer`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              job_title: targetRole.trim(),
-              job_description: jobDescription.trim() || null,
-              question: question.question,
-              answer: answers[question.id],
-              difficulty: selectedDifficulty,
-            }),
-          }
-        );
+        const answerEvaluation =
+          await mockInterviewService.evaluateAnswer<AnswerEvaluation>({
+            job_title: targetRole.trim(),
+            job_description: jobDescription.trim() || null,
+            question: question.question,
+            answer: answers[question.id],
+            difficulty: selectedDifficulty,
+          });
 
-        if (!response.ok) {
-          throw new Error(await getErrorMessage(response));
-        }
-
-        answerResults[question.id] = await response.json();
+        answerResults[question.id] = answerEvaluation;
         setEvaluations({ ...answerResults });
       }
 
       // Generate the overall interview report.
-      const sessionResponse = await fetch(
-        `${API_BASE_URL}/api/v1/mock-interview/evaluate-session`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            job_title: targetRole.trim(),
-            job_description: jobDescription.trim() || null,
-            answers: questions.map((question) => ({
-              question_id: question.id,
-              question: question.question,
-              answer: answers[question.id],
-            })),
-          }),
-        }
-      );
-
-      if (!sessionResponse.ok) {
-        throw new Error(await getErrorMessage(sessionResponse));
-      }
-
-      const report: FinalEvaluation = await sessionResponse.json();
+      const report =
+        await mockInterviewService.evaluateSession<FinalEvaluation>({
+          job_title: targetRole.trim(),
+          job_description: jobDescription.trim() || null,
+          answers: questions.map((question) => ({
+            question_id: question.id,
+            question: question.question,
+            answer: answers[question.id],
+          })),
+        });
 
       setEvaluations(answerResults);
       setFinalEvaluation(report);

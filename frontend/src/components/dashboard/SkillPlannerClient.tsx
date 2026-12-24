@@ -19,11 +19,9 @@ import {
 import { Card } from "@/components/ui/Card";
 import { ProgressRing } from "@/components/ui/ProgressRing";
 import { useToast } from "@/components/ui/Toast";
+import { skillPlannerAnalysisService } from "@/services/api";
 import { cn, PRIORITY_META } from "@/lib/utils";
 import type { SkillPriority } from "@/types";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 type InputMethod = "resume" | "manual" | "both";
 type TaskType = "study" | "practice" | "project" | "review";
@@ -203,43 +201,20 @@ export function SkillPlannerClient() {
       return;
     }
 
-    const formData = new FormData();
-
-    formData.append("job_title", jobTitle.trim());
-    formData.append("job_description", jobDescription);
-    formData.append("experience_level", experienceLevel);
-    formData.append("manual_skills", manualSkills);
-    formData.append("candidate_background", candidateBackground);
-
-    if (resumeFile) {
-      formData.append("file", resumeFile);
-    }
-
     setLoading(true);
     setPlan(null);
     setTasks([]);
 
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/v1/skill-planner/analyze`,
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        const detail =
-          typeof data.detail === "string"
-            ? data.detail
-            : "Unable to generate your skill plan.";
-
-        throw new Error(detail);
-      }
-
-      const result = data as SkillPlannerResult;
+      const result =
+        await skillPlannerAnalysisService.analyze<SkillPlannerResult>({
+          jobTitle: jobTitle.trim(),
+          jobDescription,
+          experienceLevel,
+          manualSkills,
+          candidateBackground,
+          resumeFile,
+        });
 
       setPlan(result);
 

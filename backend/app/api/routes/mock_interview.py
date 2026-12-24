@@ -58,7 +58,7 @@ async def generate_questions(
             )
 
         try:
-            resume_text = extract_resume_text(file_content, filename)
+            resume_text = extract_resume_text(filename , file_content)
         except Exception as exc:
             raise HTTPException(
                 status_code=400,
