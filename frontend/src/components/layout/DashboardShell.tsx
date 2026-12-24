@@ -1,3 +1,4 @@
+
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
@@ -18,9 +19,10 @@ import {
   Settings,
   X,
 } from "lucide-react";
+
 import { BrandMark } from "@/components/common/BrandMark";
 import { DemoBadge } from "@/components/common/DemoBadge";
-import { DEMO_STUDENT_PROFILE } from "@/data/mockData";
+import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
@@ -64,17 +66,34 @@ const NOTIFICATIONS = [
   },
 ];
 
+function getInitials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+
+  if (parts.length === 0) return "U";
+
+  return parts
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+}
+
 function SidebarNavContent({
   collapsed,
   onNavigate,
   pathname,
+  displayName,
+  email,
 }: {
   collapsed: boolean;
   onNavigate?: () => void;
   pathname: string;
+  displayName: string;
+  email: string;
 }) {
   const isRouteActive = (href: string, exact?: boolean) =>
-    exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+    exact
+      ? pathname === href
+      : pathname === href || pathname.startsWith(`${href}/`);
 
   return (
     <div className="flex h-full flex-col">
@@ -86,10 +105,12 @@ function SidebarNavContent({
               Workspace
             </p>
           )}
+
           <nav aria-label="Dashboard navigation" className="space-y-1">
             {PRIMARY_NAV.map((item) => {
               const Icon = item.icon;
               const active = isRouteActive(item.href, item.exact);
+
               return (
                 <Link
                   key={item.href}
@@ -99,7 +120,9 @@ function SidebarNavContent({
                   className={cn(
                     "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-olive",
                     collapsed && "justify-center px-2",
-                    active ? "text-ivory" : "text-ink/80 hover:bg-ivory-deep/80 hover:text-forest"
+                    active
+                      ? "text-ivory"
+                      : "text-ink/80 hover:bg-ivory-deep/80 hover:text-forest"
                   )}
                 >
                   {active && (
@@ -109,6 +132,7 @@ function SidebarNavContent({
                       className="absolute inset-0 rounded-xl bg-forest shadow-sm"
                     />
                   )}
+
                   <Icon
                     className={cn(
                       "relative z-10 h-4.5 w-4.5 shrink-0 transition-transform duration-200 group-hover:scale-105",
@@ -116,8 +140,11 @@ function SidebarNavContent({
                     )}
                     aria-hidden="true"
                   />
+
                   {!collapsed && (
-                    <span className="relative z-10 truncate">{item.label}</span>
+                    <span className="relative z-10 truncate">
+                      {item.label}
+                    </span>
                   )}
                 </Link>
               );
@@ -131,10 +158,12 @@ function SidebarNavContent({
               Account
             </p>
           )}
+
           <nav aria-label="Account navigation" className="space-y-1">
             {SECONDARY_NAV.map((item) => {
               const Icon = item.icon;
               const active = isRouteActive(item.href);
+
               return (
                 <Link
                   key={item.href}
@@ -144,7 +173,9 @@ function SidebarNavContent({
                   className={cn(
                     "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-olive",
                     collapsed && "justify-center px-2",
-                    active ? "text-ivory" : "text-ink/80 hover:bg-ivory-deep/80 hover:text-forest"
+                    active
+                      ? "text-ivory"
+                      : "text-ink/80 hover:bg-ivory-deep/80 hover:text-forest"
                   )}
                 >
                   {active && (
@@ -154,6 +185,7 @@ function SidebarNavContent({
                       className="absolute inset-0 rounded-xl bg-forest shadow-sm"
                     />
                   )}
+
                   <Icon
                     className={cn(
                       "relative z-10 h-4.5 w-4.5 shrink-0 transition-transform duration-200 group-hover:scale-105",
@@ -161,8 +193,11 @@ function SidebarNavContent({
                     )}
                     aria-hidden="true"
                   />
+
                   {!collapsed && (
-                    <span className="relative z-10 truncate">{item.label}</span>
+                    <span className="relative z-10 truncate">
+                      {item.label}
+                    </span>
                   )}
                 </Link>
               );
@@ -171,7 +206,7 @@ function SidebarNavContent({
         </div>
       </div>
 
-      {/* Bottom student profile */}
+      {/* Signed-in user profile */}
       <div className="border-t border-olive-border/80 p-3">
         <Link
           href="/dashboard/settings"
@@ -182,15 +217,17 @@ function SidebarNavContent({
           )}
         >
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-forest text-xs font-semibold text-ivory">
-            {DEMO_STUDENT_PROFILE.initials}
+            {getInitials(displayName)}
           </span>
+
           {!collapsed && (
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-forest">
-                {DEMO_STUDENT_PROFILE.name}
+                {displayName}
               </p>
+
               <p className="truncate text-[11px] text-ink-muted">
-                {DEMO_STUDENT_PROFILE.degree} · {DEMO_STUDENT_PROFILE.graduationYear}
+                {email || "Signed-in account"}
               </p>
             </div>
           )}
@@ -211,9 +248,12 @@ function ActivePathnameBridge({
 
 function RouteTitle({ pathname }: { pathname: string }) {
   const all = [...PRIMARY_NAV, ...SECONDARY_NAV];
+
   const matched =
-    all.find((i) => (i.exact ? pathname === i.href : pathname.startsWith(i.href))) ??
-    PRIMARY_NAV[0];
+    all.find((i) =>
+      i.exact ? pathname === i.href : pathname.startsWith(i.href)
+    ) ?? PRIMARY_NAV[0];
+
   return (
     <span className="truncate text-sm font-semibold text-forest sm:text-base">
       {matched.label}
@@ -221,10 +261,66 @@ function RouteTitle({ pathname }: { pathname: string }) {
   );
 }
 
-export function DashboardShell({ children }: { children: React.ReactNode }) {
+export function DashboardShell({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+
+  const [displayName, setDisplayName] = useState("User");
+  const [email, setEmail] = useState("");
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadUserProfile() {
+      const {
+        data: { user },
+        error,
+      } = await supabase.auth.getUser();
+
+      if (!mounted || error || !user) return;
+
+      const name =
+        user.user_metadata?.full_name ||
+        user.email?.split("@")[0] ||
+        "User";
+
+      setDisplayName(name);
+      setEmail(user.email || "");
+    }
+
+    loadUserProfile();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+
+      if (session?.user) {
+        const user = session.user;
+
+        setDisplayName(
+          user.user_metadata?.full_name ||
+            user.email?.split("@")[0] ||
+            "User"
+        );
+
+        setEmail(user.email || "");
+      } else {
+        setDisplayName("User");
+        setEmail("");
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -233,7 +329,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         setNotifOpen(false);
       }
     };
+
     window.addEventListener("keydown", onKey);
+
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
@@ -259,6 +357,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               <BrandMark size="sm" showTagline />
             )}
           </Link>
+
           {!collapsed && (
             <button
               type="button"
@@ -286,16 +385,24 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
         <Suspense
           fallback={
-            <div className="flex-1 p-4 space-y-2">
+            <div className="flex-1 space-y-2 p-4">
               {[1, 2, 3, 4, 5].map((n) => (
-                <div key={n} className="h-9 rounded-xl skeleton-olive" />
+                <div
+                  key={n}
+                  className="h-9 rounded-xl skeleton-olive"
+                />
               ))}
             </div>
           }
         >
           <ActivePathnameBridge>
             {(pathname) => (
-              <SidebarNavContent collapsed={collapsed} pathname={pathname} />
+              <SidebarNavContent
+                collapsed={collapsed}
+                pathname={pathname}
+                displayName={displayName}
+                email={email}
+              />
             )}
           </ActivePathnameBridge>
         </Suspense>
@@ -313,6 +420,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               onClick={() => setMobileOpen(false)}
               className="absolute inset-0 bg-forest/35 backdrop-blur-sm"
             />
+
             <motion.aside
               initial={{ x: "-100%" }}
               animate={{ x: 0 }}
@@ -328,6 +436,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 >
                   <BrandMark size="sm" showTagline />
                 </Link>
+
                 <button
                   type="button"
                   onClick={() => setMobileOpen(false)}
@@ -337,12 +446,15 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                   <X className="h-5 w-5" />
                 </button>
               </div>
+
               <Suspense fallback={null}>
                 <ActivePathnameBridge>
                   {(pathname) => (
                     <SidebarNavContent
                       collapsed={false}
                       pathname={pathname}
+                      displayName={displayName}
+                      email={email}
                       onNavigate={() => setMobileOpen(false)}
                     />
                   )}
@@ -366,6 +478,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             >
               <Menu className="h-4.5 w-4.5" />
             </button>
+
             <Suspense
               fallback={
                 <span className="h-5 w-32 rounded-lg skeleton-olive" />
@@ -382,6 +495,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               label="Sample data"
               className="hidden sm:inline-flex"
             />
+
             <div className="relative">
               <button
                 type="button"
@@ -401,12 +515,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 6, scale: 0.97 }}
                     transition={{ duration: 0.2 }}
-                    className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-olive-border bg-surface shadow-[var(--shadow-floating)] z-40"
+                    className="absolute right-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-olive-border bg-surface shadow-[var(--shadow-floating)]"
                   >
                     <div className="flex items-center justify-between border-b border-olive-border/75 px-4 py-3">
                       <p className="text-xs font-semibold uppercase tracking-[0.1em] text-forest">
                         Sample Reminders
                       </p>
+
                       <button
                         type="button"
                         onClick={() => setNotifOpen(false)}
@@ -415,19 +530,30 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                         Close
                       </button>
                     </div>
+
                     <div className="divide-y divide-olive-border/60">
                       {NOTIFICATIONS.map((n) => (
-                        <div key={n.id} className="px-4 py-3 transition-colors hover:bg-ivory-soft">
+                        <div
+                          key={n.id}
+                          className="px-4 py-3 transition-colors hover:bg-ivory-soft"
+                        >
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-semibold text-forest">{n.title}</p>
+                            <p className="text-xs font-semibold text-forest">
+                              {n.title}
+                            </p>
+
                             <span className="text-[10px] font-medium text-bronze-dark">
                               {n.time}
                             </span>
                           </div>
-                          <p className="mt-0.5 text-[11px] text-ink-muted">{n.detail}</p>
+
+                          <p className="mt-0.5 text-[11px] text-ink-muted">
+                            {n.detail}
+                          </p>
                         </div>
                       ))}
                     </div>
+
                     <div className="border-t border-olive-border/75 bg-ivory-soft px-4 py-2.5">
                       <Link
                         href="/dashboard/applications"
@@ -441,6 +567,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 )}
               </AnimatePresence>
             </div>
+
             <Link
               href="/"
               className="hidden rounded-xl border border-olive-border bg-surface px-3 py-1.5 text-xs font-medium text-forest transition-colors hover:bg-eucalyptus-soft/60 sm:inline-flex"

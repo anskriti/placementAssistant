@@ -1,6 +1,7 @@
+
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   BriefcaseBusiness,
@@ -16,9 +17,8 @@ import {
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
-import { DemoBanner } from "@/components/common/DemoBadge";
 import { useToast } from "@/components/ui/Toast";
-import { DEMO_APPLICATIONS } from "@/data/mockData";
+import { applicationsService, ApiClientError } from "@/services/api";
 import {
   APPLICATION_STATUS_META,
   cn,
@@ -29,8 +29,6 @@ import type {
   CreateApplicationPayload,
   JobApplication,
 } from "@/types";
-
-const STORAGE_KEY = "karmakhetra-placement-applications-v1";
 
 const ALL_STATUSES: ApplicationStatus[] = [
   "interested",
@@ -48,28 +46,32 @@ const EMPTY_FORM: CreateApplicationPayload = {
   workMode: "Hybrid",
   compensation: "",
   source: "Campus Portal",
-  appliedDate: "2026-12-21",
-  deadline: "2027-01-05",
+  appliedDate: new Date().toISOString().slice(0, 10),
+  deadline: "",
   interviewDate: "",
   followUpDate: "",
   status: "applied",
   notes: "",
 };
 
+function getErrorMessage(error: unknown) {
+  if (error instanceof ApiClientError) return error.message;
+  if (error instanceof Error) return error.message;
+  return "Something went wrong. Please try again.";
+}
+
 export function ApplicationsClient() {
   const { toast } = useToast();
-  const nextIdRef = useRef(100);
 
-  const [applications, setApplications] =
-    useState<JobApplication[]>(DEMO_APPLICATIONS);
-  const hydratedRef = useRef(false);
+  const [applications, setApplications] = useState<JobApplication[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | "all">(
     "all"
   );
 
-  // Modals
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formState, setFormState] =
@@ -78,53 +80,61 @@ export function ApplicationsClient() {
   const [viewingApp, setViewingApp] = useState<JobApplication | null>(null);
   const [deletingApp, setDeletingApp] = useState<JobApplication | null>(null);
 
-  // Safely read localStorage after mount (Next.js 16 cacheComponents safe)
+  // Load applications from the backend.
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        const saved = window.localStorage.getItem(STORAGE_KEY);
-        if (saved) {
-          const parsed = JSON.parse(saved) as JobApplication[];
-          if (Array.isArray(parsed)) {
-            setApplications(parsed);
-          }
-        }
-      } catch {
-        // Ignore storage errors
-      } finally {
-        hydratedRef.current = true;
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
+    let active = true;
 
-  useEffect(() => {
-    if (!hydratedRef.current) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(applications));
-    } catch {
-      // Ignore storage errors
+    async function loadApplications() {
+      try {
+        const result = await applicationsService.list();
+
+        if (active) {
+          setApplications(result);
+        }
+      } catch (error) {
+        if (active) {
+          toast({
+            title: "Unable to load applications",
+            description: getErrorMessage(error),
+            tone: "warning",
+          });
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
     }
-  }, [applications]);
+
+    loadApplications();
+
+    return () => {
+      active = false;
+    };
+  }, [toast]);
 
   const filteredApps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+
     return applications.filter((app) => {
       const matchesStatus =
-        statusFilter === "all" ? true : app.status === statusFilter;
+        statusFilter === "all" || app.status === statusFilter;
+
       const matchesSearch =
         !q ||
         app.company.toLowerCase().includes(q) ||
         app.role.toLowerCase().includes(q) ||
         app.location.toLowerCase().includes(q) ||
         app.source.toLowerCase().includes(q);
+
       return matchesStatus && matchesSearch;
     });
   }, [applications, searchQuery, statusFilter]);
 
   const openAddModal = () => {
     setEditingId(null);
-    setFormState(EMPTY_FORM);
+    setFormState({
+      ...EMPTY_FORM,
+      appliedDate: new Date().toISOString().slice(0, 10),
+    });
     setFormOpen(true);
   };
 
@@ -147,127 +157,132 @@ export function ApplicationsClient() {
     setFormOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+
     if (!formState.company.trim() || !formState.role.trim()) return;
 
     const todayIso = new Date().toISOString().slice(0, 10);
 
-    if (editingId) {
-      setApplications((prev) =>
-        prev.map((app) => {
-          if (app.id !== editingId) return app;
-          const statusChanged = app.status !== formState.status;
-          const nextHistory = statusChanged
-            ? [
-                ...app.history,
-                {
-                  id: `ev-${nextIdRef.current++}`,
-                  date: todayIso,
-                  label: `Status updated to ${APPLICATION_STATUS_META[formState.status].label}`,
-                  status: formState.status,
-                },
-              ]
-            : app.history;
-          return {
-            ...app,
-            ...formState,
-            company: formState.company.trim(),
-            role: formState.role.trim(),
-            location: formState.location.trim() || "TBD",
-            interviewDate: formState.interviewDate || undefined,
-            followUpDate: formState.followUpDate || undefined,
-            compensation: formState.compensation?.trim() || undefined,
-            history: nextHistory,
-          };
-        })
-      );
+    const payload: CreateApplicationPayload = {
+      ...formState,
+      company: formState.company.trim(),
+      role: formState.role.trim(),
+      location: formState.location.trim() || "TBD",
+      source: formState.source.trim() || "Direct",
+      appliedDate: formState.appliedDate || todayIso,
+      deadline: formState.deadline || todayIso,
+      compensation: formState.compensation?.trim() || undefined,
+      interviewDate: formState.interviewDate || undefined,
+      followUpDate: formState.followUpDate || undefined,
+      notes: formState.notes.trim(),
+    };
+
+    setSaving(true);
+
+    try {
+      if (editingId) {
+        const updated = await applicationsService.update(editingId, payload);
+
+        setApplications((previous) =>
+          previous.map((app) => (app.id === editingId ? updated : app))
+        );
+
+        if (viewingApp?.id === editingId) setViewingApp(updated);
+
+        toast({
+          title: "Application updated",
+          description: `${updated.company} · ${updated.role}`,
+        });
+      } else {
+        const created = await applicationsService.create(payload);
+
+        setApplications((previous) => [created, ...previous]);
+
+        toast({
+          title: "Application added",
+          description: `${created.company} saved to your tracker.`,
+        });
+      }
+
+      setFormOpen(false);
+      setEditingId(null);
+    } catch (error) {
       toast({
-        title: "Application updated",
-        description: `${formState.company.trim()} · ${formState.role.trim()}`,
+        title: "Unable to save application",
+        description: getErrorMessage(error),
+        tone: "warning",
       });
-    } else {
-      const newApp: JobApplication = {
-        id: `app-${nextIdRef.current++}`,
-        company: formState.company.trim(),
-        role: formState.role.trim(),
-        location: formState.location.trim() || "TBD",
-        workMode: formState.workMode,
-        compensation: formState.compensation?.trim() || undefined,
-        source: formState.source.trim() || "Direct",
-        appliedDate: formState.appliedDate || todayIso,
-        deadline: formState.deadline || todayIso,
-        interviewDate: formState.interviewDate || undefined,
-        followUpDate: formState.followUpDate || undefined,
-        status: formState.status,
-        notes: formState.notes.trim(),
-        history: [
-          {
-            id: `ev-${nextIdRef.current++}`,
-            date: formState.appliedDate || todayIso,
-            label: `Added as ${APPLICATION_STATUS_META[formState.status].label}`,
-            status: formState.status,
-          },
-        ],
-      };
-      setApplications((prev) => [newApp, ...prev]);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleStatusChange = async (
+    appId: string,
+    nextStatus: ApplicationStatus
+  ) => {
+    const current = applications.find((app) => app.id === appId);
+
+    if (!current || current.status === nextStatus) return;
+
+    try {
+      const updated = await applicationsService.update(appId, {
+        status: nextStatus,
+      });
+
+      setApplications((previous) =>
+        previous.map((app) => (app.id === appId ? updated : app))
+      );
+
+      if (viewingApp?.id === appId) setViewingApp(updated);
+
       toast({
-        title: "Application added",
-        description: `${newApp.company} saved to your local tracker.`,
+        title: "Status updated",
+        description: `Changed to ${APPLICATION_STATUS_META[nextStatus].label}.`,
+        tone: "info",
+      });
+    } catch (error) {
+      toast({
+        title: "Unable to update status",
+        description: getErrorMessage(error),
+        tone: "warning",
       });
     }
-
-    setFormOpen(false);
   };
 
-  const handleStatusChange = (appId: string, nextStatus: ApplicationStatus) => {
-    const todayIso = new Date().toISOString().slice(0, 10);
-    setApplications((prev) =>
-      prev.map((app) => {
-        if (app.id !== appId || app.status === nextStatus) return app;
-        return {
-          ...app,
-          status: nextStatus,
-          history: [
-            ...app.history,
-            {
-              id: `ev-${nextIdRef.current++}`,
-              date: todayIso,
-              label: `Moved to ${APPLICATION_STATUS_META[nextStatus].label}`,
-              status: nextStatus,
-            },
-          ],
-        };
-      })
-    );
-    toast({
-      title: "Status updated",
-      description: `Changed to ${APPLICATION_STATUS_META[nextStatus].label}.`,
-      tone: "info",
-    });
-  };
-
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deletingApp) return;
-    setApplications((prev) => prev.filter((a) => a.id !== deletingApp.id));
-    if (viewingApp?.id === deletingApp.id) setViewingApp(null);
-    toast({
-      title: "Application removed",
-      description: `${deletingApp.company} was deleted from your local list.`,
-      tone: "warning",
-    });
-    setDeletingApp(null);
-  };
 
-  const resetToDemo = () => {
-    setApplications(DEMO_APPLICATIONS);
-    setStatusFilter("all");
-    setSearchQuery("");
-    toast({
-      title: "Sample records restored",
-      description: "Tracker reset to the 6 demonstration applications.",
-      tone: "info",
-    });
+    const appToDelete = deletingApp;
+
+    try {
+      const result = await applicationsService.remove(appToDelete.id);
+
+      if (!result.deleted) {
+        throw new Error("The application could not be deleted.");
+      }
+
+      setApplications((previous) =>
+        previous.filter((app) => app.id !== appToDelete.id)
+      );
+
+      if (viewingApp?.id === appToDelete.id) setViewingApp(null);
+
+      toast({
+        title: "Application removed",
+        description: `${appToDelete.company} was deleted from your tracker.`,
+        tone: "warning",
+      });
+
+      setDeletingApp(null);
+    } catch (error) {
+      toast({
+        title: "Unable to delete application",
+        description: getErrorMessage(error),
+        tone: "warning",
+      });
+    }
   };
 
   return (
@@ -286,21 +301,17 @@ export function ApplicationsClient() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={resetToDemo}>
-            Reset Sample Data
-          </Button>
-          <Button size="sm" onClick={openAddModal}>
-            <Plus className="h-4 w-4" />
-            Add Application
-          </Button>
-        </div>
+        <Button size="sm" onClick={openAddModal}>
+          <Plus className="h-4 w-4" />
+          Add Application
+        </Button>
       </div>
 
-      <DemoBanner
-        title="Client-Side Storage Mode"
-        description="Adding, editing, status changes, and deletions work immediately and persist in your browser's localStorage until Supabase PostgreSQL + FastAPI are connected."
-      />
+      <div className="rounded-xl border border-olive-border bg-ivory-soft px-4 py-3 text-xs text-ink-muted">
+        <span className="font-semibold text-forest">Database connected mode</span>
+        {" · "}Your application records are loaded from the backend and saved
+        to the database.
+      </div>
 
       {/* Pipeline status chips */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -308,6 +319,7 @@ export function ApplicationsClient() {
           const meta = APPLICATION_STATUS_META[st];
           const count = applications.filter((a) => a.status === st).length;
           const active = statusFilter === st;
+
           return (
             <button
               key={st}
@@ -327,7 +339,9 @@ export function ApplicationsClient() {
                     active ? "bg-eucalyptus" : meta.dotClass
                   )}
                 />
-                <span className="text-lg font-semibold tabular-nums">{count}</span>
+                <span className="text-lg font-semibold tabular-nums">
+                  {count}
+                </span>
               </div>
               <span
                 className={cn(
@@ -342,14 +356,11 @@ export function ApplicationsClient() {
         })}
       </div>
 
-      {/* Search & filter bar */}
+      {/* Search and filter */}
       <Card className="p-4">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="relative flex-1 max-w-md">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-subtle"
-              aria-hidden="true"
-            />
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
             <input
               type="search"
               value={searchQuery}
@@ -359,6 +370,7 @@ export function ApplicationsClient() {
               className="w-full rounded-xl border border-olive-border bg-ivory-soft py-2 pr-3.5 pl-10 text-sm text-ink placeholder:text-ink-subtle focus:border-sage focus:bg-surface focus:outline-none focus:ring-2 focus:ring-eucalyptus"
             />
           </div>
+
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -379,8 +391,14 @@ export function ApplicationsClient() {
         </div>
       </Card>
 
-      {/* Applications Table (Desktop) & Cards (Mobile) */}
-      {filteredApps.length === 0 ? (
+      {/* Loading state */}
+      {loading ? (
+        <Card className="flex items-center justify-center p-12">
+          <p className="text-sm text-ink-muted">
+            Loading your applications...
+          </p>
+        </Card>
+      ) : filteredApps.length === 0 ? (
         <Card className="flex flex-col items-center justify-center p-12 text-center">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-eucalyptus-soft text-forest">
             <BriefcaseBusiness className="h-6 w-6" />
@@ -428,6 +446,7 @@ export function ApplicationsClient() {
                 <tbody className="divide-y divide-olive-border/65">
                   {filteredApps.map((app) => {
                     const meta = APPLICATION_STATUS_META[app.status];
+
                     return (
                       <motion.tr
                         key={app.id}
@@ -445,7 +464,9 @@ export function ApplicationsClient() {
                               <p className="font-semibold text-forest">
                                 {app.company}
                               </p>
-                              <p className="text-xs text-ink-muted">{app.role}</p>
+                              <p className="text-xs text-ink-muted">
+                                {app.role}
+                              </p>
                               <p className="mt-0.5 text-[11px] text-ink-subtle">
                                 {app.location} · {app.workMode}
                                 {app.compensation ? ` · ${app.compensation}` : ""}
@@ -536,10 +557,11 @@ export function ApplicationsClient() {
             </div>
           </Card>
 
-          {/* Mobile & tablet cards */}
+          {/* Mobile and tablet cards */}
           <div className="grid gap-3.5 md:grid-cols-2 lg:hidden">
             {filteredApps.map((app) => {
               const meta = APPLICATION_STATUS_META[app.status];
+
               return (
                 <Card key={app.id} className="p-4 sm:p-5 space-y-3.5">
                   <div className="flex items-start justify-between gap-3">
@@ -547,7 +569,9 @@ export function ApplicationsClient() {
                       <h3 className="truncate text-sm font-semibold text-forest">
                         {app.company}
                       </h3>
-                      <p className="truncate text-xs text-ink-muted">{app.role}</p>
+                      <p className="truncate text-xs text-ink-muted">
+                        {app.role}
+                      </p>
                     </div>
                     <select
                       value={app.status}
@@ -621,12 +645,12 @@ export function ApplicationsClient() {
         </>
       )}
 
-      {/* Add / Edit Modal */}
+      {/* Add and edit modal */}
       <Modal
         open={formOpen}
-        onClose={() => setFormOpen(false)}
+        onClose={() => !saving && setFormOpen(false)}
         title={editingId ? "Edit Application" : "Add New Application"}
-        description="Saved locally in your browser during frontend demonstration mode."
+        description="Your changes will be saved to the application database."
         maxWidthClass="max-w-2xl"
       >
         <form onSubmit={handleSave} className="space-y-4">
@@ -814,17 +838,25 @@ export function ApplicationsClient() {
           </div>
 
           <div className="flex justify-end gap-2 border-t border-olive-border/75 pt-4">
-            <Button variant="outline" onClick={() => setFormOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setFormOpen(false)}
+              disabled={saving}
+            >
               Cancel
             </Button>
-            <Button type="submit">
-              {editingId ? "Save Changes" : "Add Application"}
+            <Button type="submit" disabled={saving}>
+              {saving
+                ? "Saving..."
+                : editingId
+                  ? "Save Changes"
+                  : "Add Application"}
             </Button>
           </div>
         </form>
       </Modal>
 
-      {/* History / Details Modal */}
+      {/* History and details modal */}
       <Modal
         open={Boolean(viewingApp)}
         onClose={() => setViewingApp(null)}
@@ -842,7 +874,9 @@ export function ApplicationsClient() {
               </div>
               <div>
                 <p className="text-ink-muted">Source</p>
-                <p className="mt-0.5 font-medium text-forest">{viewingApp.source}</p>
+                <p className="mt-0.5 font-medium text-forest">
+                  {viewingApp.source}
+                </p>
               </div>
               <div>
                 <p className="text-ink-muted">Deadline</p>
@@ -875,7 +909,9 @@ export function ApplicationsClient() {
                 {viewingApp.history.map((ev) => (
                   <div key={ev.id} className="relative">
                     <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-ivory-soft bg-forest" />
-                    <p className="text-xs font-semibold text-forest">{ev.label}</p>
+                    <p className="text-xs font-semibold text-forest">
+                      {ev.label}
+                    </p>
                     <p className="text-[11px] text-ink-muted">
                       {formatReadableDate(ev.date)}
                     </p>
@@ -887,12 +923,12 @@ export function ApplicationsClient() {
         )}
       </Modal>
 
-      {/* Delete Confirmation Modal */}
+      {/* Delete confirmation modal */}
       <Modal
         open={Boolean(deletingApp)}
         onClose={() => setDeletingApp(null)}
         title="Remove Application?"
-        description="This action removes the record from your local browser storage."
+        description="This action permanently removes the record from your application database."
         maxWidthClass="max-w-md"
       >
         <p className="text-sm text-ink">

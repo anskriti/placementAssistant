@@ -1,19 +1,11 @@
+
 /**
- * Central API service configuration & typed client for future FastAPI integration.
- *
- * Planned backend stack:
- * - Python 3.12 + FastAPI + Pydantic
- * - Gemini API (behind abstraction layer)
- * - Supabase PostgreSQL + SQLAlchemy
- * - PyMuPDF / python-docx resume parsing
- *
- * Set NEXT_PUBLIC_API_BASE_URL in .env.local when connecting to the live backend.
- * In frontend demonstration mode (default when no backend URL is configured),
- * UI modules explicitly use labelled local sample data rather than fabricating API calls.
+ * Central API service configuration and typed client for FastAPI.
  */
 
+import { supabase } from "@/lib/supabase";
+
 import type {
-  ApiResponse,
   CreateApplicationPayload,
   InterviewDifficulty,
   InterviewQuestion,
@@ -46,44 +38,99 @@ export class ApiClientError extends Error {
 async function request<T>(
   path: string,
   options: RequestInit = {}
-): Promise<ApiResponse<T>> {
+): Promise<T> {
   if (!API_CONFIG.baseUrl) {
     throw new ApiClientError(
-      "Backend API is not configured. Running in frontend demonstration mode.",
+      "Backend API is not configured. Please check your .env.local file.",
       503,
       "BACKEND_NOT_CONFIGURED"
     );
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), API_CONFIG.timeoutMs);
+  const timeout = setTimeout(
+    () => controller.abort(),
+    API_CONFIG.timeoutMs
+  );
 
   try {
+    const {
+      data: { session },
+      error: sessionError,
+    } = await supabase.auth.getSession();
+
+    if (sessionError) {
+      throw new ApiClientError(
+        "Unable to retrieve your login session. Please sign in again.",
+        401,
+        "AUTH_SESSION_ERROR"
+      );
+    }
+
+    const headers: Record<string, string> = {
+      ...(options.body instanceof FormData
+        ? {}
+        : { "Content-Type": "application/json" }),
+      ...(options.headers as Record<string, string> | undefined),
+    };
+
+    if (session?.access_token) {
+      headers.Authorization = `Bearer ${session.access_token}`;
+    }
+
     const response = await fetch(`${API_CONFIG.baseUrl}${path}`, {
       ...options,
       signal: controller.signal,
-      headers: {
-        ...(options.body instanceof FormData
-          ? {}
-          : { "Content-Type": "application/json" }),
-        ...options.headers,
-      },
+      headers,
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => "Request failed");
-      throw new ApiClientError(errorText, response.status, "HTTP_ERROR");
+      let errorMessage = "Request failed.";
+
+      try {
+        const errorData = await response.json();
+        errorMessage =
+          errorData.detail ||
+          errorData.message ||
+          errorMessage;
+      } catch {
+        // Keep the default error message.
+      }
+
+      throw new ApiClientError(
+        errorMessage,
+        response.status,
+        "HTTP_ERROR"
+      );
     }
 
-    return (await response.json()) as ApiResponse<T>;
+    return (await response.json()) as T;
+  } catch (error) {
+    if (error instanceof ApiClientError) {
+      throw error;
+    }
+
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new ApiClientError(
+        "The request timed out. Please try again.",
+        408,
+        "REQUEST_TIMEOUT"
+      );
+    }
+
+    throw new ApiClientError(
+      error instanceof Error
+        ? error.message
+        : "Unable to connect to the backend.",
+      503,
+      "NETWORK_ERROR"
+    );
   } finally {
     clearTimeout(timeout);
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/* Planned Endpoint Contracts (ready for FastAPI wiring)                      */
-/* -------------------------------------------------------------------------- */
+/* Resume Matcher */
 
 export const resumeService = {
   analyze: async (payload: {
@@ -92,15 +139,25 @@ export const resumeService = {
     targetRole?: string;
   }) => {
     const formData = new FormData();
+
     formData.append("resume", payload.file);
     formData.append("job_description", payload.jobDescription);
-    if (payload.targetRole) formData.append("target_role", payload.targetRole);
-    return request<ResumeAnalysisResult>("/api/v1/resume/analyze", {
-      method: "POST",
-      body: formData,
-    });
+
+    if (payload.targetRole) {
+      formData.append("target_role", payload.targetRole);
+    }
+
+    return request<ResumeAnalysisResult>(
+      "/api/v1/resume/analyze",
+      {
+        method: "POST",
+        body: formData,
+      }
+    );
   },
 };
+
+/* Mock Interview */
 
 export const interviewService = {
   generateQuestions: async (payload: {
@@ -109,45 +166,132 @@ export const interviewService = {
     difficulty: InterviewDifficulty;
     resumeSummaryId?: string;
   }) =>
-    request<InterviewQuestion[]>("/api/v1/interviews/questions", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+    request<InterviewQuestion[]>(
+      "/api/v1/interviews/questions",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
 
   evaluateSession: async (payload: {
     sessionId: string;
     responses: { questionId: string; answer: string }[];
   }) =>
-    request<InterviewSessionSummary>("/api/v1/interviews/evaluate", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+    request<InterviewSessionSummary>(
+      "/api/v1/interviews/evaluate",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
 };
+
+/* Smart Skill Planner */
 
 export const skillPlannerService = {
-  getSkillGaps: async () => request<SkillGapItem[]>("/api/v1/skills/gaps"),
-  getWeeklyPlan: async () => request<WeeklyPlanTask[]>("/api/v1/skills/plan"),
+  getSkillGaps: async () =>
+    request<SkillGapItem[]>("/api/v1/skills/gaps"),
+
+  getWeeklyPlan: async () =>
+    request<WeeklyPlanTask[]>("/api/v1/skills/plan"),
+
   updateTaskStatus: async (taskId: string, completed: boolean) =>
-    request<WeeklyPlanTask>(`/api/v1/skills/plan/${taskId}`, {
-      method: "PATCH",
-      body: JSON.stringify({ completed }),
-    }),
+    request<WeeklyPlanTask>(
+      `/api/v1/skills/plan/${taskId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ completed }),
+      }
+    ),
 };
 
+/* Application Tracker */
+
 export const applicationsService = {
-  list: async () => request<JobApplication[]>("/api/v1/applications"),
+  list: async () =>
+    request<JobApplication[]>("/api/v1/applications"),
+
   create: async (payload: CreateApplicationPayload) =>
-    request<JobApplication>("/api/v1/applications", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-  update: async (id: string, payload: Partial<CreateApplicationPayload>) =>
-    request<JobApplication>(`/api/v1/applications/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(payload),
-    }),
+    request<JobApplication>(
+      "/api/v1/applications",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  update: async (
+    id: string,
+    payload: Partial<CreateApplicationPayload>
+  ) =>
+    request<JobApplication>(
+      `/api/v1/applications/${id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    ),
+
   remove: async (id: string) =>
-    request<{ deleted: boolean }>(`/api/v1/applications/${id}`, {
-      method: "DELETE",
-    }),
+    request<{ deleted: boolean }>(
+      `/api/v1/applications/${id}`,
+      {
+        method: "DELETE",
+      }
+    ),
+};
+
+/* Health */
+
+export type BackendHealthStatus = {
+  status: string;
+  application: string;
+  version: string;
+  message: string;
+};
+
+export const healthService = {
+  check: async () =>
+    request<BackendHealthStatus>("/api/v1/health"),
+};
+
+/* Google Calendar */
+
+export type GoogleCalendarStatus = {
+  connected: boolean;
+  google_email: string | null;
+  connected_at: string | null;
+};
+
+export type CalendarSyncResult = {
+  status: "synced" | "partial" | "skipped" | "failed";
+  synced_count: number;
+  message: string;
+};
+
+export const calendarService = {
+  getStatus: async () =>
+    request<GoogleCalendarStatus>("/api/v1/calendar"),
+
+  getConnectUrl: async () =>
+    request<{ authorization_url: string }>(
+      "/api/v1/calendar/connect"
+    ),
+
+  sync: async () =>
+    request<CalendarSyncResult>(
+      "/api/v1/calendar/sync",
+      {
+        method: "POST",
+      }
+    ),
+
+  disconnect: async () =>
+    request<{ disconnected: boolean }>(
+      "/api/v1/calendar",
+      {
+        method: "DELETE",
+      }
+    ),
 };
