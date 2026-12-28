@@ -1,12 +1,12 @@
 
 import os
+from pathlib import Path
+from uuid import UUID
 
 import httpx
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-
-from pathlib import Path
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -27,16 +27,16 @@ def get_current_user(
             detail="Authentication required. Please sign in.",
         )
 
-    if not SUPABASE_URL or not SUPABASE_PUBLISHABLE_KEY:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Supabase authentication is not configured.",
-        )
-
     if credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication scheme.",
+        )
+
+    if not SUPABASE_URL or not SUPABASE_PUBLISHABLE_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Supabase authentication is not configured.",
         )
 
     try:
@@ -63,10 +63,23 @@ def get_current_user(
                 detail="Unable to verify your account.",
             )
 
+        try:
+            UUID(user["id"])
+        except (ValueError, TypeError, AttributeError):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid account identity.",
+            )
+
         return user
 
     except httpx.RequestError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Authentication service is temporarily unavailable.",
+        )
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Unable to verify your account.",
         )

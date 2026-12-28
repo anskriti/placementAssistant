@@ -12,6 +12,8 @@ from app.api.routes.mock_interview import router as mock_interview_router
 from app.api.routes.skill_planner import router as skill_planner_router
 from app.api.routes.applications import router as applications_router
 from app.api.routes.calendar import router as calendar_router
+from app.api.routes.agent import router as agent_router
+
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -47,6 +49,7 @@ app.include_router(mock_interview_router, prefix="/api/v1/mock-interview", tags=
 app.include_router(skill_planner_router, prefix="/api/v1/skill-planner", tags=["Skill Planner"])
 app.include_router(applications_router, prefix="/api/v1/applications", tags=["Application Tracker"])
 app.include_router(calendar_router, prefix="/api/v1/calendar", tags=["Google Calendar"])
+app.include_router(agent_router, prefix="/api/v1/agent", tags=["Career Agent"])
 
 
 @app.get("/")

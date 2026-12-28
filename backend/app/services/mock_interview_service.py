@@ -1,6 +1,7 @@
 
 import json
 import re
+import time
 
 from google.genai import types
 
@@ -16,27 +17,107 @@ from app.schemas.mock_interview import (
 from app.services.gemini_service import get_gemini_client, MODEL_NAME
 
 
+# ---------------------------------------------------------
+# Gemini retry configuration
+# ---------------------------------------------------------
+
+MAX_ATTEMPTS = 3
+RETRY_DELAYS = (2, 4)
+GEMINI_TIMEOUT_MS = 30000
+
+RETRYABLE_ERRORS = (
+    "429",
+    "500",
+    "502",
+    "503",
+    "504",
+    "UNAVAILABLE",
+    "RESOURCE_EXHAUSTED",
+    "INTERNAL",
+    "DEADLINE_EXCEEDED",
+    "TIMEOUT",
+    "TIMED OUT",
+    "CONNECTION RESET",
+    "TEMPORARILY UNAVAILABLE",
+)
+
+
+def _is_retryable_error(error: Exception) -> bool:
+    """Determine whether a Gemini error is temporary."""
+
+    error_message = str(error).upper()
+
+    return any(
+        marker in error_message
+        for marker in RETRYABLE_ERRORS
+    )
+
+
 def _generate_structured_response(prompt: str, response_schema):
-    """Generate a structured JSON response using Gemini."""
+    """
+    Generate a structured JSON response using Gemini.
 
-    client = get_gemini_client(timeout_ms=90000)
+    Retry temporary API failures up to three times.
+    Preserve schema validation and propagate permanent errors.
+    """
 
-    response = client.models.generate_content(
-        model=MODEL_NAME,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=response_schema,
-            temperature=0.3,
-        ),
+    client = get_gemini_client(
+        timeout_ms=GEMINI_TIMEOUT_MS
     )
 
-    if not response.text:
-        raise ValueError("Gemini returned an empty response.")
+    for attempt in range(MAX_ATTEMPTS):
 
-    return response_schema.model_validate(
-        json.loads(response.text)
+        try:
+            response = client.models.generate_content(
+                model=MODEL_NAME,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=response_schema,
+                    temperature=0.3,
+                ),
+            )
+
+            if not response.text:
+                raise ValueError(
+                    "Gemini returned an empty response."
+                )
+
+            return response_schema.model_validate(
+                json.loads(response.text)
+            )
+
+        except Exception as error:
+
+            if (
+                not _is_retryable_error(error)
+                or attempt == MAX_ATTEMPTS - 1
+            ):
+                raise
+
+            delay = RETRY_DELAYS[attempt]
+
+            print(
+                f"Temporary Gemini error during "
+                f"attempt {attempt + 1}/{MAX_ATTEMPTS}: "
+                f"{error}"
+            )
+
+            print(
+                f"Retrying Mock Interview request "
+                f"in {delay} seconds..."
+            )
+
+            time.sleep(delay)
+
+    raise RuntimeError(
+        "Gemini request failed after all retry attempts."
     )
+
+
+# ---------------------------------------------------------
+# Non-answer detection
+# ---------------------------------------------------------
 
 
 def _is_non_answer(answer: str) -> bool:
@@ -68,6 +149,11 @@ def _is_non_answer(answer: str) -> bool:
     }
 
     return normalized in non_answers
+
+
+# ---------------------------------------------------------
+# Interview question generation
+# ---------------------------------------------------------
 
 
 def generate_interview_questions(
@@ -141,6 +227,11 @@ Return exactly the requested number of questions.
         prompt,
         MockInterviewResponse,
     )
+
+
+# ---------------------------------------------------------
+# Individual answer evaluation
+# ---------------------------------------------------------
 
 
 def evaluate_interview_answer(
@@ -255,6 +346,11 @@ Be fair, objective, consistent and encouraging.
         prompt,
         AnswerEvaluation,
     )
+
+
+# ---------------------------------------------------------
+# Complete interview evaluation
+# ---------------------------------------------------------
 
 
 def evaluate_interview_session(

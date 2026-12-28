@@ -22,6 +22,7 @@ import {
 
 import { BrandMark } from "@/components/common/BrandMark";
 import { DemoBadge } from "@/components/common/DemoBadge";
+import { CareerAgentWidget } from "@/components/layout/CareerAgentWidget";
 import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
@@ -577,10 +578,12 @@ export function DashboardShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-6 pb-24 sm:px-6 sm:pt-8 sm:pb-24 lg:px-8">
           {children}
         </main>
       </div>
+
+      <CareerAgentWidget />
     </div>
   );
 }

@@ -396,3 +396,50 @@ export const calendarService = {
       }
     ),
 };
+
+/* Career Agent */
+
+export interface AgentConversationMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface AgentChatRequest {
+  message: string;
+  conversation_id?: string;
+  conversation_history?: AgentConversationMessage[];
+}
+
+export interface AgentChatResponse {
+  conversation_id: string;
+  intent: string;
+  response: string;
+  tool_used: string;
+}
+
+export const agentService = {
+  chat: async (payload: AgentChatRequest): Promise<AgentChatResponse> => {
+    const body: AgentChatRequest = {
+      message: payload.message,
+      ...(payload.conversation_id
+        ? { conversation_id: payload.conversation_id }
+        : {}),
+      ...(payload.conversation_history
+        ? {
+            conversation_history: payload.conversation_history.map(
+              ({ role, content }) => ({ role, content })
+            ),
+          }
+        : {}),
+    };
+
+    return request<AgentChatResponse>(
+      "/api/v1/agent/chat",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      120000
+    );
+  },
+};
